@@ -1,0 +1,983 @@
+```react
+import React, { useState, useEffect } from 'react';
+import { 
+  Dna, 
+  Search, 
+  Award, 
+  HelpCircle, 
+  RefreshCw, 
+  CheckCircle, 
+  XCircle, 
+  ChevronRight, 
+  Sliders, 
+  Info, 
+  Layers, 
+  BookOpen, 
+  FileText,
+  AlertCircle
+} from 'lucide-react';
+
+// --- SISTEMA DE ÁUDIO WEB API ---
+const playSound = (type) => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'click') {
+      osc.frequency.setValueAtTime(600, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    } else if (type === 'correct') {
+      osc.frequency.setValueAtTime(440, ctx.currentTime); // A4
+      osc.frequency.setValueAtTime(554.37, ctx.currentTime + 0.1); // C#5
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.2); // E5
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } else if (type === 'incorrect') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(180, ctx.currentTime);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+    } else if (type === 'focus') {
+      osc.frequency.setValueAtTime(900, ctx.currentTime);
+      gain.gain.setValueAtTime(0.02, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    }
+  } catch (e) {
+    // Audio Context bloqueado ou indisponível
+  }
+};
+
+// --- DATA: MICROSCÓPIO / IDENTIFICAÇÃO DE OVOS ---
+const EGG_CASES = [
+  {
+    id: 1,
+    parasite: "Toxocara canis",
+    class: "Nematoda",
+    host: "Cães e canídeos",
+    clinicalSign: "Filhote de cão com abdômen distendido ('abaulado'), retardo no crescimento, diarreia e vômitos contendo vermes longos semelhantes a espaguete.",
+    eggDescription: "Esférico a subesférico, casca espessa e finamente pontilhada (aspecto de casca de laranja), com uma única célula embrionária escura que preenche quase todo o ovo.",
+    options: ["Toxocara canis", "Ancylostoma caninum", "Trichuris vulpis", "Dipylidium caninum"],
+    correct: "Toxocara canis",
+    perfectFocus: 10, // valor ideal de foco (0 a 20)
+    svgTemplate: "toxocara"
+  },
+  {
+    id: 2,
+    parasite: "Trichuris vulpis",
+    class: "Nematoda",
+    host: "Cães",
+    clinicalSign: "Cão adulto com colite crônica, diarreia mucoide com estrias de sangue fresco (hematoquezia), perda de peso progressiva e tenesmo.",
+    eggDescription: "Formato simétrico de 'limão' ou 'barril', parede espessa e amarelada/castanha, com opérculos ou plugues polares proeminentes e transparentes em ambas as extremidades.",
+    options: ["Toxascaris leonina", "Fasciola hepatica", "Trichuris vulpis", "Ancylostoma caninum"],
+    correct: "Trichuris vulpis",
+    perfectFocus: 14,
+    svgTemplate: "trichuris"
+  },
+  {
+    id: 3,
+    parasite: "Ancylostoma caninum",
+    class: "Nematoda",
+    host: "Cães",
+    clinicalSign: "Filhote pálido (anemia severa por espoliação sanguínea), fezes escuras e pastosas (melena), letargia acentuada e dermatite podal.",
+    eggDescription: "Formato oval de extremidades arredondadas, parede extremamente fina e lisa, contendo uma massa de segmentação celular interna (mórula) com amplo espaço claro entre a mórula e a casca.",
+    options: ["Ancylostoma caninum", "Toxocara canis", "Moniezia expansa", "Strongyloides stercoralis"],
+    correct: "Ancylostoma caninum",
+    perfectFocus: 8,
+    svgTemplate: "ancylostoma"
+  },
+  {
+    id: 4,
+    parasite: "Fasciola hepatica",
+    class: "Trematoda",
+    host: "Ovinos, bovinos e humanos",
+    clinicalSign: "Ovino com caquexia, anemia crônica, edema submandibular ('mandíbula de garrafa') e histórico de pastagem em áreas alagadiças com presença de caramujos.",
+    eggDescription: "Muito grande, elíptico, de coloração amarelo-ouro brilhante, parede lisa e fina com um opérculo bem delimitado em um dos polos. Conteúdo interno granuloso e uniforme.",
+    options: ["Paramphistomum spp.", "Fasciola hepatica", "Dicrocoelium dendriticum", "Moniezia expansa"],
+    correct: "Fasciola hepatica",
+    perfectFocus: 12,
+    svgTemplate: "fasciola"
+  }
+];
+
+// --- DATA: QUIZ CLÍNICO ---
+const CLINICAL_QUIZ = [
+  {
+    question: "Um rebanho ovino no Nordeste apresenta alta mortalidade. Os animais afetados mostram anemia profunda, letargia e edema submandibular ('mandíbula de garrafa'). Na necropsia do abomaso, observam-se milhares de nematódeos avermelhados com listras espiraladas brancas (aspecto de 'barber's pole'). Qual o agente?",
+    options: [
+      { text: "Haemonchus contortus", correct: true, feedback: "Correto! O Haemonchus contortus é o principal parasita espoliador de sangue do abomaso de pequenos ruminantes, gerando hipoproteinemia marcada (edema submandibular) e anemia severa." },
+      { text: "Ostertagia ostertagi", correct: false, feedback: "Incorreto. Ostertagia afeta principalmente bovinos e causa lesões em aspecto de couro de marroquim ('cobblestone') no abomaso, não o aspecto espiralado clássico do Haemonchus." },
+      { text: "Cooperia punctata", correct: false, feedback: "Incorreto. Cooperia habita o intestino delgado e, embora cause diarreia e atraso no desenvolvimento, não é tão espoliadora de sangue direto quanto o Haemonchus." },
+      { text: "Nematodirus battus", correct: false, feedback: "Incorreto. Nematodirus causa enterite aguda desidratante em cordeiros, mas não apresenta essa morfologia macroscópica de 'barber's pole'." }
+    ],
+    explanation: "O Haemonchus contortus é apelidado de 'verme do poste de barbeiro' porque o útero esbranquiçado se enrola ao redor do intestino repleto de sangue do hospedeiro no parasita fêmea."
+  },
+  {
+    question: "Uma gata filhote foi diagnosticada com infecção por Dipylidium caninum. O tutor pergunta como o animal contraiu o parasita, dado que ela vive exclusivamente em apartamento. Qual a explicação correta para a transmissão?",
+    options: [
+      { text: "Ingestão acidental de ovos eliminados nas fezes de outros felinos.", correct: false, feedback: "Incorreto. Os ovos do Dipylidium caninum só completam o ciclo se forem ingeridos pelo hospedeiro intermediário específico." },
+      { text: "Penetração ativa de larvas infectantes pela pele dos coxins plantares.", correct: false, feedback: "Incorreto. Esse mecanismo de penetração cutânea ativa é típico de ancilostomídeos, não de cestódeos." },
+      { text: "Ingestão acidental de uma pulga (Ctenocephalides felis) contendo a larva cisticercoide.", correct: true, feedback: "Perfeito! A pulga é o hospedeiro intermediário do Dipylidium. Ao lamber-se para higiene, o gato ingere a pulga infectada com a larva cisticercoide, liberando o verme no intestino delgado." },
+      { text: "Transmissão transmamária através do colostro infectado da mãe.", correct: false, feedback: "Incorreto. Embora Toxocara canis/cati utilize a via mamária, o Dipylidium necessita obrigatoriamente do ciclo biológico envolvendo artrópodes." }
+    ],
+    explanation: "Dipylidium caninum é um cestódeo cujo ciclo de vida requer Ctenocephalides felis ou Pulex irritans (pulgas) como hospedeiro intermediário onde se desenvolve a larva cisticercoide."
+  },
+  {
+    question: "No teste de triagem de antígeno para Dirofilaria immitis ('verme do coração') em cães, o que exatamente está sendo detectado pelo kit diagnóstico de ELISA ou Imunocromatografia rápida?",
+    options: [
+      { text: "Antígenos de superfície secretados pelas microfilárias circulantes no sangue periférico.", correct: false, feedback: "Incorreto. O teste de antígeno não detecta microfilárias. Cães com infecções ocultas (sem microfilárias circulantes) ainda testam positivo." },
+      { text: "Antígenos uterinos solúveis liberados por fêmeas adultas maduras do parasita.", correct: true, feedback: "Excelente! Os testes de antígeno comerciais mais comuns detectam uma glicoproteína produzida principalmente pelo trato reprodutor da fêmea adulta de Dirofilaria immitis." },
+      { text: "Anticorpos IgG produzidos pelo hospedeiro contra as larvas L3 inoculadas pelo mosquito.", correct: false, feedback: "Incorreto. O teste de triagem canino detecta antígeno do verme, não anticorpos do hospedeiro (diferente dos testes para felinos)." },
+      { text: "Fragmentos de DNA do parasita amplificados de forma molecular.", correct: false, feedback: "Incorreto. O kit rápido de clínica é imunológico (antígeno/anticorpo) e não envolve reação de PCR." }
+    ],
+    explanation: "Os testes rápidos de antígeno para dirofilaríase canina necessitam de pelo menos uma fêmea adulta madura para dar positivo. Infecções puramente masculinas ou imaturas podem resultar em falso-negativos."
+  }
+];
+
+// --- DATA: JOGO DE ASSOCIAÇÃO DE CICLO DE VIDA ---
+const LIFE_CYCLES = [
+  { id: "dirofilaria", name: "Dirofilaria immitis", type: "Nematódeo Cardiopulmonar" },
+  { id: "fasciola", name: "Fasciola hepatica", type: "Trematódeo Hepático" },
+  { id: "echinococcus", name: "Echinococcus granulosus", type: "Cestódeo Zoonótico" },
+  { id: "spirocerca", name: "Spirocerca lupi", type: "Nematódeo Esofágico" }
+];
+
+const LIFE_CYCLE_DETAILS = {
+  dirofilaria: {
+    hd: "Cão / Canídeos selvagens",
+    hi: "Mosquitos (Aedes, Culex, Anopheles)",
+    route: "Picada com inoculação de larva L3 infectante",
+    target: "Artérias pulmonares e Ventrículo direito"
+  },
+  fasciola: {
+    hd: "Ruminantes (Ovinos/Bovinos)",
+    hi: "Molusco gastrópode (Lymnaea columella)",
+    route: "Ingestão de metacercárias presas à vegetação aquática",
+    target: "Dutos biliares no fígado"
+  },
+  echinococcus: {
+    hd: "Cão e outros canídeos",
+    hi: "Ovinos / Humanos (Cisto Hidático)",
+    route: "Ingestão de vísceras com cistos contendo protoescólices",
+    target: "Intestino delgado (adulto) / Fígado e Pulmões (cisto)"
+  },
+  spirocerca: {
+    hd: "Cão / Canídeos",
+    hi: "Besouros coprófagos (escaravelhos)",
+    route: "Ingestão de hospedeiro intermediário ou paratênico",
+    target: "Nódulos no esôfago e aorta (induz osteosarcoma)"
+  }
+};
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('microscope');
+  const [score, setScore] = useState(0);
+
+  // --- ESTADO DO MICROSCOPIO ---
+  const [currentEggIdx, setCurrentEggIdx] = useState(0);
+  const [focusValue, setFocusValue] = useState(0); // 0 a 20. Foco varia.
+  const [microscopeAnswered, setMicroscopeAnswered] = useState(false);
+  const [microscopeFeedback, setMicroscopeFeedback] = useState("");
+  const [microscopeSuccess, setMicroscopeSuccess] = useState(null);
+  const [selectedEggAnswer, setSelectedEggAnswer] = useState(null);
+
+  // --- ESTADO DO QUIZ ---
+  const [currentQuizIdx, setCurrentQuizIdx] = useState(0);
+  const [quizAnswered, setQuizAnswered] = useState(false);
+  const [selectedQuizAnswer, setSelectedQuizAnswer] = useState(null);
+
+  // --- ESTADO DO CICLO DE VIDA ---
+  const [selectedHelminthId, setSelectedHelminthId] = useState("dirofilaria");
+  const [userSelections, setUserSelections] = useState({ hd: "", hi: "", route: "", target: "" });
+  const [cycleChecked, setCycleChecked] = useState(false);
+  const [cycleResults, setCycleResults] = useState({ hd: null, hi: null, route: null, target: null });
+
+  const currentEgg = EGG_CASES[currentEggIdx];
+  const currentQuiz = CLINICAL_QUIZ[currentQuizIdx];
+
+  // Calcular nitidez do foco (quanto mais perto do perfectFocus, melhor)
+  const getBlurLevel = () => {
+    const diff = Math.abs(focusValue - currentEgg.perfectFocus);
+    if (diff === 0) return 0;
+    if (diff <= 2) return 1;
+    if (diff <= 5) return 2.5;
+    if (diff <= 8) return 5;
+    return 10;
+  };
+
+  const handleFocusChange = (val) => {
+    setFocusValue(val);
+    playSound('focus');
+  };
+
+  const handleEggAnswer = (option) => {
+    if (microscopeAnswered) return;
+    setSelectedEggAnswer(option);
+    setMicroscopeAnswered(true);
+
+    const isCorrect = option === currentEgg.correct;
+    const blur = getBlurLevel();
+
+    if (isCorrect && blur === 0) {
+      playSound('correct');
+      setMicroscopeSuccess(true);
+      setScore(prev => prev + 150);
+      setMicroscopeFeedback(`Perfeito! Diagnóstico correto com foco micrométrico ideal. O ${currentEgg.parasite} apresenta exatamente essa estrutura.`);
+    } else if (isCorrect && blur > 0) {
+      playSound('correct');
+      setMicroscopeSuccess(true);
+      setScore(prev => prev + 80);
+      setMicroscopeFeedback(`Você acertou o parasita (${currentEgg.parasite}), mas a imagem estava um pouco embaçada. Ajuste o foco micrométrico no controle deslizante até a nitidez máxima para ganhar bônus cheio!`);
+    } else {
+      playSound('incorrect');
+      setMicroscopeSuccess(false);
+      setScore(prev => Math.max(0, prev - 50));
+      setMicroscopeFeedback(`Incorreto. A imagem corresponde ao ovo de ${currentEgg.correct}.`);
+    }
+  };
+
+  const nextEggCase = () => {
+    playSound('click');
+    setCurrentEggIdx((prev) => (prev + 1) % EGG_CASES.length);
+    setFocusValue(0);
+    setMicroscopeAnswered(false);
+    setMicroscopeFeedback("");
+    setMicroscopeSuccess(null);
+    setSelectedEggAnswer(null);
+  };
+
+  // --- CONTROLES DO QUIZ CLÍNICO ---
+  const handleQuizAnswer = (optionIdx, isCorrect) => {
+    if (quizAnswered) return;
+    setSelectedQuizAnswer(optionIdx);
+    setQuizAnswered(true);
+
+    if (isCorrect) {
+      playSound('correct');
+      setScore(prev => prev + 100);
+    } else {
+      playSound('incorrect');
+      setScore(prev => Math.max(0, prev - 30));
+    }
+  };
+
+  const nextQuizQuestion = () => {
+    playSound('click');
+    setCurrentQuizIdx((prev) => (prev + 1) % CLINICAL_QUIZ.length);
+    setQuizAnswered(false);
+    setSelectedQuizAnswer(null);
+  };
+
+  // --- CONTROLES DE ASSOCIAÇÃO DO CICLO ---
+  const handleCycleSelect = (field, val) => {
+    playSound('click');
+    if (cycleChecked) return;
+    setUserSelections(prev => ({ ...prev, [field]: val }));
+  };
+
+  const checkCycleAnswers = () => {
+    if (cycleChecked) return;
+    const correctAnswers = LIFE_CYCLE_DETAILS[selectedHelminthId];
+    
+    const results = {
+      hd: userSelections.hd === correctAnswers.hd,
+      hi: userSelections.hi === correctAnswers.hi,
+      route: userSelections.route === correctAnswers.route,
+      target: userSelections.target === correctAnswers.target
+    };
+
+    setCycleResults(results);
+    setCycleChecked(true);
+
+    const correctCount = Object.values(results).filter(Boolean).length;
+    if (correctCount === 4) {
+      playSound('correct');
+      setScore(prev => prev + 120);
+    } else {
+      playSound('incorrect');
+      setScore(prev => prev + (correctCount * 15));
+    }
+  };
+
+  const resetCycleGame = () => {
+    playSound('click');
+    setUserSelections({ hd: "", hi: "", route: "", target: "" });
+    setCycleChecked(false);
+    setCycleResults({ hd: null, hi: null, route: null, target: null });
+  };
+
+  // Alterar parasita no ciclo muda as opções selecionadas
+  useEffect(() => {
+    resetCycleGame();
+  }, [selectedHelminthId]);
+
+  // --- GERAÇÃO VETORIAL DOS OVOS ---
+  const renderEggSVG = (template) => {
+    const blur = getBlurLevel();
+    const style = { filter: `blur(${blur}px)` };
+
+    switch (template) {
+      case "toxocara":
+        return (
+          <svg viewBox="0 0 200 200" className="w-48 h-48 mx-auto" style={style}>
+            {/* Casca de Toxocara: espessa, contorno ondulado e escuro */}
+            <circle cx="100" cy="100" r="70" fill="none" stroke="#7c2d12" strokeWidth="9" />
+            <circle cx="100" cy="100" r="69" fill="none" stroke="#b45309" strokeWidth="2" strokeDasharray="2 3" />
+            
+            {/* Núcleo interno: massa única, redonda e densa */}
+            <circle cx="100" cy="100" r="48" fill="#451a03" />
+            {/* Granulações internas */}
+            <circle cx="88" cy="90" r="4" fill="#78350f" opacity="0.6" />
+            <circle cx="112" cy="115" r="5" fill="#78350f" opacity="0.8" />
+            <circle cx="100" cy="110" r="3" fill="#78350f" opacity="0.5" />
+            <circle cx="115" cy="85" r="4" fill="#78350f" opacity="0.7" />
+          </svg>
+        );
+      case "trichuris":
+        return (
+          <svg viewBox="0 0 200 200" className="w-48 h-48 mx-auto" style={style}>
+            <g transform="rotate(30 100 100)">
+              {/* Formato de barril */}
+              <path d="M 60,85 C 60,60 140,60 140,85 L 140,115 C 140,140 60,140 60,115 Z" fill="#b45309" stroke="#78350f" strokeWidth="5" />
+              
+              {/* Plugues polares transparentes (tampões) */}
+              <path d="M 100,55 C 88,55 88,70 100,70 C 112,70 112,55 100,55 Z" fill="#fef08a" stroke="#d97706" strokeWidth="2" opacity="0.9" />
+              <path d="M 100,130 C 88,130 88,145 100,145 C 112,145 112,130 100,130 Z" fill="#fef08a" stroke="#d97706" strokeWidth="2" opacity="0.9" />
+              
+              {/* Conteúdo celular interno amarelado */}
+              <ellipse cx="100" cy="100" rx="28" ry="32" fill="#78350f" />
+              <ellipse cx="100" cy="100" rx="22" ry="26" fill="#f59e0b" opacity="0.25" />
+            </g>
+          </svg>
+        );
+      case "ancylostoma":
+        return (
+          <svg viewBox="0 0 200 200" className="w-48 h-48 mx-auto" style={style}>
+            {/* Casca fina e totalmente lisa de Ancylostoma */}
+            <rect x="55" y="65" width="90" height="70" rx="35" fill="none" stroke="#475569" strokeWidth="2" />
+            
+            {/* Mórula interna (divisões celulares) */}
+            <g opacity="0.85">
+              <circle cx="85" cy="95" r="14" fill="#64748b" stroke="#334155" strokeWidth="1" />
+              <circle cx="115" cy="95" r="13" fill="#64748b" stroke="#334155" strokeWidth="1" />
+              <circle cx="100" cy="110" r="14" fill="#475569" stroke="#334155" strokeWidth="1" />
+              <circle cx="100" cy="84" r="12" fill="#475569" stroke="#334155" strokeWidth="1" />
+              <circle cx="86" cy="110" r="10" fill="#334155" />
+              <circle cx="114" cy="110" r="11" fill="#334155" />
+            </g>
+          </svg>
+        );
+      case "fasciola":
+        return (
+          <svg viewBox="0 0 200 200" className="w-48 h-48 mx-auto" style={style}>
+            <g transform="rotate(-15 100 100)">
+              {/* Grande ovo oval */}
+              <ellipse cx="100" cy="100" rx="76" ry="46" fill="#ca8a04" stroke="#854d0e" strokeWidth="3.5" />
+              
+              {/* Opérculo (pequena tampa no polo esquerdo) */}
+              <path d="M 32,86 Q 38,100 32,114" fill="none" stroke="#451a03" strokeWidth="3" />
+              <line x1="31" y1="87" x2="33" y2="113" stroke="#eab308" strokeWidth="1.5" />
+
+              {/* Massa embrionária granulosa uniforme */}
+              <ellipse cx="105" cy="100" rx="60" ry="34" fill="#eab308" opacity="0.6" />
+              {/* Micro-pontos granulosos */}
+              {[90, 110, 130, 80, 100, 120, 140, 115].map((x, i) => (
+                <circle key={i} cx={x} cy={88 + (i * 3)} r="2" fill="#ca8a04" opacity="0.7" />
+              ))}
+            </g>
+          </svg>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
+      
+      {/* --- CABEÇALHO / HEADER --- */}
+      <header className="bg-slate-900 border-b border-slate-800 px-4 py-3 sticky top-0 z-50 shadow-md">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          
+          <div className="flex items-center gap-3">
+            <div className="bg-indigo-600 text-white p-2 rounded-xl shadow-lg shadow-indigo-500/20">
+              <Dna className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-black tracking-tight flex items-center gap-2">
+                VET<span className="text-indigo-400">HELMINTH</span>
+              </h1>
+              <p className="text-xs text-slate-400">Simulador de Helmintologia Veterinária e Parasitologia</p>
+            </div>
+          </div>
+
+          {/* Abas de Navegação */}
+          <nav className="flex bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button 
+              onClick={() => { playSound('click'); setActiveTab('microscope'); }}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold transition-all ${activeTab === 'microscope' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+            >
+              <Search className="w-4 h-4" />
+              Microscopia Lab
+            </button>
+            <button 
+              onClick={() => { playSound('click'); setActiveTab('quiz'); }}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold transition-all ${activeTab === 'quiz' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+            >
+              <FileText className="w-4 h-4" />
+              Casos Clínicos
+            </button>
+            <button 
+              onClick={() => { playSound('click'); setActiveTab('lifecycle'); }}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold transition-all ${activeTab === 'lifecycle' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+            >
+              <Layers className="w-4 h-4" />
+              Mapeador de Ciclos
+            </button>
+            <button 
+              onClick={() => { playSound('click'); setActiveTab('atlas'); }}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-semibold transition-all ${activeTab === 'atlas' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+            >
+              <BookOpen className="w-4 h-4" />
+              Atlas Rápido
+            </button>
+          </nav>
+
+          {/* Pontuação */}
+          <div className="bg-slate-950 px-4 py-2 rounded-xl border border-slate-800 flex items-center gap-2.5">
+            <div className="text-right">
+              <div className="text-[10px] text-slate-500 uppercase font-mono">Pontos Acadêmicos</div>
+              <div className="text-md font-black text-indigo-400 font-mono">{score} pts</div>
+            </div>
+            <div className="bg-indigo-950/50 p-1 rounded text-indigo-400">
+              <Award className="w-4 h-4" />
+            </div>
+          </div>
+
+        </div>
+      </header>
+
+      {/* --- CORPO PRINCIPAL --- */}
+      <main className="flex-grow max-w-7xl w-full mx-auto p-4 md:p-6">
+
+        {/* ================= TAB 1: LABORATÓRIO DE MICROSCOPIA ================= */}
+        {activeTab === 'microscope' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            {/* Lente do Microscópio */}
+            <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+              <div className="bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-mono text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 bg-green-500 rounded-full animate-ping"></span>
+                  Microscópio Virtual - Objetiva 40x
+                </span>
+                <span className="text-xs font-mono bg-indigo-950 text-indigo-300 px-2.5 py-1 rounded-full">
+                  Lâmina #{currentEgg.id}
+                </span>
+              </div>
+
+              {/* Ocular do Microscópio (Círculo Negro) */}
+              <div className="bg-slate-950 p-8 flex flex-col items-center justify-center relative min-h-[340px]">
+                
+                {/* Campo de Visão Circular */}
+                <div className="w-64 h-64 md:w-72 md:h-72 rounded-full bg-slate-900 border-4 border-slate-800 shadow-2xl relative overflow-hidden flex items-center justify-center bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-800 via-slate-900 to-black">
+                  
+                  {/* Linha de Grade Micrométrica */}
+                  <div className="absolute inset-0 border border-slate-700/10 pointer-events-none"></div>
+                  <div className="absolute w-[1px] h-full bg-indigo-500/5 pointer-events-none"></div>
+                  <div className="absolute h-[1px] w-full bg-indigo-500/5 pointer-events-none"></div>
+                  
+                  {/* Arte vetorial do ovo com desfoque condicionado ao foco */}
+                  {renderEggSVG(currentEgg.svgTemplate)}
+
+                  {/* Artefato de sujeira da lente para realismo */}
+                  <path d="M 40,60 Q 43,62 45,59" fill="none" stroke="#2a3341" strokeWidth="1" opacity="0.6" className="absolute pointer-events-none" />
+                  <circle cx="180" cy="120" r="2.5" fill="#2a3341" opacity="0.5" className="absolute pointer-events-none" />
+                </div>
+
+                {/* Status do Foco */}
+                <div className="mt-4 text-xs font-mono flex items-center gap-2">
+                  <span className="text-slate-500">Indicador de Foco:</span>
+                  {getBlurLevel() === 0 ? (
+                    <span className="text-green-400 font-bold animate-pulse">Foco Perfeito (Nitidez Máxima)</span>
+                  ) : getBlurLevel() <= 2.5 ? (
+                    <span className="text-yellow-500">Próximo do Foco</span>
+                  ) : (
+                    <span className="text-red-400">Totalmente Desfocado</span>
+                  )}
+                </div>
+
+              </div>
+
+              {/* Painel de Controle de Foco (Micrométrico) */}
+              <div className="p-4 bg-slate-950 border-t border-slate-800">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="w-full sm:w-2/3">
+                    <div className="flex justify-between text-xs font-mono text-slate-400 mb-1">
+                      <span>Parafusar Ajuste Micrométrico</span>
+                      <span className="text-indigo-400 font-bold">{focusValue} / 20</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Sliders className="w-4 h-4 text-slate-500" />
+                      <input 
+                        type="range" 
+                        min="0" 
+                        max="20" 
+                        value={focusValue} 
+                        onChange={(e) => handleFocusChange(Number(e.target.value))}
+                        className="w-full accent-indigo-500 bg-slate-800 h-1.5 rounded-lg appearance-none cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-400 italic text-center sm:text-right">
+                    Arraste o slider para ajustar a lente até ver o contorno nítido do ovo.
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Diagnóstico & Anamnese */}
+            <div className="lg:col-span-5 space-y-6">
+              
+              {/* Quadro Clínico */}
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-slate-500 mb-2">Anamnese & Quadro Clínico</h3>
+                <p className="text-sm font-semibold text-slate-200 leading-relaxed italic">
+                  "{currentEgg.clinicalSign}"
+                </p>
+                <div className="mt-3 bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs">
+                  <span className="text-indigo-400 font-bold font-mono">Dica Morfológica:</span>
+                  <p className="text-slate-300 mt-1">{currentEgg.eggDescription}</p>
+                </div>
+              </div>
+
+              {/* Opções de Identificação */}
+              <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md">
+                <h3 className="text-sm font-bold text-slate-200 mb-3">Laudo Diagnóstico (Ovo identificado):</h3>
+                
+                <div className="space-y-2">
+                  {currentEgg.options.map((option, idx) => {
+                    const isSelected = selectedEggAnswer === option;
+                    const isCorrect = option === currentEgg.correct;
+                    
+                    let btnClass = "border-slate-800 bg-slate-950 hover:bg-slate-800/80 text-slate-300";
+                    if (microscopeAnswered) {
+                      if (isCorrect) {
+                        btnClass = "border-green-500 bg-green-950/20 text-green-300";
+                      } else if (isSelected) {
+                        btnClass = "border-red-500 bg-red-950/20 text-red-300";
+                      } else {
+                        btnClass = "opacity-40 border-slate-800 bg-slate-950 text-slate-500";
+                      }
+                    }
+
+                    return (
+                      <button
+                        key={idx}
+                        disabled={microscopeAnswered}
+                        onClick={() => handleEggAnswer(option)}
+                        className={`w-full text-left p-3 rounded-xl border text-sm font-bold transition-all flex items-center justify-between ${btnClass}`}
+                      >
+                        <span>{option}</span>
+                        {microscopeAnswered && isCorrect && <CheckCircle className="w-4 h-4 text-green-400" />}
+                        {microscopeAnswered && isSelected && !isCorrect && <XCircle className="w-4 h-4 text-red-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Feedback e Botão Avançar */}
+                {microscopeAnswered && (
+                  <div className="mt-4 pt-4 border-t border-slate-800 animate-fadeIn">
+                    <div className={`p-3 rounded-lg text-xs leading-relaxed mb-4 ${microscopeSuccess ? 'bg-green-950/30 text-green-300 border border-green-800/50' : 'bg-red-950/30 text-red-300 border border-red-800/50'}`}>
+                      {microscopeFeedback}
+                    </div>
+
+                    <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-xs text-slate-400 mb-3 space-y-1">
+                      <div><strong className="text-slate-300">Classe:</strong> {currentEgg.class}</div>
+                      <div><strong className="text-slate-300">Hospedeiro Comum:</strong> {currentEgg.host}</div>
+                    </div>
+
+                    <button
+                      onClick={nextEggCase}
+                      className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      Analisar Próxima Lâmina
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+              </div>
+
+            </div>
+
+          </div>
+        )}
+
+        {/* ================= TAB 2: QUIZ DE CASOS CLÍNICOS ================= */}
+        {activeTab === 'quiz' && (
+          <div className="max-w-3xl mx-auto space-y-6">
+            
+            {/* Bloco de Questão */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+              <div className="bg-slate-950 px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-mono text-indigo-400 font-bold uppercase tracking-wider">
+                  Caso Clínico Veterinário #{currentQuizIdx + 1}
+                </span>
+                <span className="text-xs text-slate-500">
+                  Questão {currentQuizIdx + 1} de {CLINICAL_QUIZ.length}
+                </span>
+              </div>
+
+              <div className="p-6">
+                <p className="text-md font-semibold text-slate-100 leading-relaxed mb-6">
+                  {currentQuiz.question}
+                </p>
+
+                <div className="space-y-3">
+                  {currentQuiz.options.map((option, idx) => {
+                    const isSelected = selectedQuizAnswer === idx;
+                    const isCorrect = option.correct;
+
+                    let btnClass = "border-slate-800 bg-slate-950 hover:bg-slate-800 text-slate-300";
+                    if (quizAnswered) {
+                      if (isCorrect) {
+                        btnClass = "border-green-500 bg-green-950/20 text-green-300";
+                      } else if (isSelected) {
+                        btnClass = "border-red-500 bg-red-950/20 text-red-300";
+                      } else {
+                        btnClass = "opacity-40 border-slate-800 bg-slate-950 text-slate-500";
+                      }
+                    }
+
+                    return (
+                      <button
+                        key={idx}
+                        disabled={quizAnswered}
+                        onClick={() => handleQuizAnswer(idx, isCorrect)}
+                        className={`w-full text-left p-4 rounded-xl border text-xs leading-relaxed transition-all flex items-start gap-3 font-semibold ${btnClass}`}
+                      >
+                        <span className="bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono text-[10px]">
+                          {String.fromCharCode(65 + idx)}
+                        </span>
+                        <div className="flex-grow">
+                          <div>{option.text}</div>
+                          {quizAnswered && isSelected && (
+                            <p className="mt-2 text-[11px] font-normal border-t border-current/10 pt-1.5 opacity-90">
+                              {option.feedback}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Explanação & Botão Avançar */}
+                {quizAnswered && (
+                  <div className="mt-6 pt-5 border-t border-slate-800 animate-fadeIn">
+                    <div className="bg-indigo-950/20 border border-indigo-800/50 p-4 rounded-xl mb-4">
+                      <h4 className="text-xs font-bold text-indigo-400 uppercase tracking-wider mb-1 flex items-center gap-1">
+                        <Info className="w-3.5 h-3.5" /> Correlação Clínica e Patológica
+                      </h4>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {currentQuiz.explanation}
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={nextQuizQuestion}
+                      className="w-full sm:w-auto ml-auto bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      Avançar para Próximo Caso
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* ================= TAB 3: MAPEADOR DE CICLO DE VIDA ================= */}
+        {activeTab === 'lifecycle' && (
+          <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn">
+            
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+              <h2 className="text-lg font-black text-indigo-400 mb-1 flex items-center gap-2">
+                <Layers className="w-5 h-5" /> Mapeador Epidemiológico de Ciclos Biológicos
+              </h2>
+              <p className="text-xs text-slate-400 mb-6">
+                O controle parasitário eficaz depende do conhecimento detalhado dos hospedeiros e rotas de infecção. Monte o quebra-cabeça do ciclo biológico de cada parasita abaixo.
+              </p>
+
+              {/* Seletor de Parasita */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-6">
+                {LIFE_CYCLES.map((helm) => (
+                  <button
+                    key={helm.id}
+                    onClick={() => setSelectedHelminthId(helm.id)}
+                    className={`p-3 rounded-xl border text-left transition-all ${selectedHelminthId === helm.id ? 'border-indigo-500 bg-indigo-600/10 text-indigo-300' : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'}`}
+                  >
+                    <div className="font-extrabold text-xs">{helm.name}</div>
+                    <div className="text-[10px] opacity-60 mt-0.5">{helm.type}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Painel do Ciclo Biológico Ativo */}
+              <div className="bg-slate-950 p-5 rounded-xl border border-slate-800 space-y-6">
+                
+                <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                  <span className="text-xs font-mono text-slate-500">CICLO BIOLÓGICO:</span>
+                  <strong className="text-sm text-indigo-300">{LIFE_CYCLES.find(h => h.id === selectedHelminthId)?.name}</strong>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  
+                  {/* Hospedeiro Definitivo (HD) */}
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1.5 uppercase">Hospedeiro Definitivo (HD):</label>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {["Cão / Canídeos", "Ruminantes (Ovinos/Bovinos)", "Cão / Canídeos selvagens", "Cão e outros canídeos"].map((val, i) => (
+                        <button
+                          key={i}
+                          disabled={cycleChecked}
+                          onClick={() => handleCycleSelect('hd', val)}
+                          className={`text-xs px-3 py-2 rounded-lg border font-medium transition-all ${userSelections.hd === val ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'}`}
+                        >
+                          {val}
+                        </button>
+                      ))}
+                    </div>
+                    {cycleChecked && (
+                      <div className="mt-1 text-[11px] font-bold flex items-center gap-1">
+                        {cycleResults.hd ? (
+                          <span className="text-green-400">✓ Correto</span>
+                        ) : (
+                          <span className="text-red-400">✗ Incorreto. Resposta: {LIFE_CYCLE_DETAILS[selectedHelminthId].hd}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Hospedeiro Intermediário (HI) */}
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1.5 uppercase">Hospedeiro Intermediário (HI):</label>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {["Molusco gastrópode (Lymnaea columella)", "Mosquitos (Aedes, Culex, Anopheles)", "Ovinos / Humanos (Cisto Hidático)", "Besouros coprófagos (escaravelhos)"].map((val, i) => (
+                        <button
+                          key={i}
+                          disabled={cycleChecked}
+                          onClick={() => handleCycleSelect('hi', val)}
+                          className={`text-xs px-3 py-2 rounded-lg border font-medium transition-all ${userSelections.hi === val ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'}`}
+                        >
+                          {val}
+                        </button>
+                      ))}
+                    </div>
+                    {cycleChecked && (
+                      <div className="mt-1 text-[11px] font-bold flex items-center gap-1">
+                        {cycleResults.hi ? (
+                          <span className="text-green-400">✓ Correto</span>
+                        ) : (
+                          <span className="text-red-400">✗ Incorreto. Resposta: {LIFE_CYCLE_DETAILS[selectedHelminthId].hi}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Via de Transmissão / Infecção */}
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1.5 uppercase">Principal Via de Infecção do HD:</label>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {["Picada com inoculação de larva L3 infectante", "Ingestão de metacercárias presas à vegetação aquática", "Ingestão de vísceras com cistos contendo protoescólices", "Ingestão de hospedeiro intermediário ou paratênico"].map((val, i) => (
+                        <button
+                          key={i}
+                          disabled={cycleChecked}
+                          onClick={() => handleCycleSelect('route', val)}
+                          className={`text-xs px-3 py-2 rounded-lg border font-medium transition-all ${userSelections.route === val ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'}`}
+                        >
+                          {val}
+                        </button>
+                      ))}
+                    </div>
+                    {cycleChecked && (
+                      <div className="mt-1 text-[11px] font-bold flex items-center gap-1">
+                        {cycleResults.route ? (
+                          <span className="text-green-400">✓ Correto</span>
+                        ) : (
+                          <span className="text-red-400">✗ Incorreto. Resposta: {LIFE_CYCLE_DETAILS[selectedHelminthId].route}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sítio de Fixação Alvo no HD */}
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1.5 uppercase">Localização Anatômica no Hospedeiro:</label>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {["Artérias pulmonares e Ventrículo direito", "Dutos biliares no fígado", "Nódulos no esôfago e aorta (induz osteosarcoma)", "Intestino delgado (adulto) / Fígado e Pulmões (cisto)"].map((val, i) => (
+                        <button
+                          key={i}
+                          disabled={cycleChecked}
+                          onClick={() => handleCycleSelect('target', val)}
+                          className={`text-xs px-3 py-2 rounded-lg border font-medium transition-all ${userSelections.target === val ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'}`}
+                        >
+                          {val}
+                        </button>
+                      ))}
+                    </div>
+                    {cycleChecked && (
+                      <div className="mt-1 text-[11px] font-bold flex items-center gap-1">
+                        {cycleResults.target ? (
+                          <span className="text-green-400">✓ Correto</span>
+                        ) : (
+                          <span className="text-red-400">✗ Incorreto. Resposta: {LIFE_CYCLE_DETAILS[selectedHelminthId].target}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+
+                {/* Controles de Ação de Validação */}
+                <div className="pt-4 border-t border-slate-800 flex justify-between gap-4">
+                  <button
+                    onClick={resetCycleGame}
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-slate-400 rounded-xl text-xs font-bold transition-colors"
+                  >
+                    Redefinir Seleções
+                  </button>
+                  <button
+                    disabled={!userSelections.hd || !userSelections.hi || !userSelections.route || !userSelections.target || cycleChecked}
+                    onClick={checkCycleAnswers}
+                    className="px-6 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:hover:bg-indigo-600 text-white rounded-xl text-xs font-bold transition-all"
+                  >
+                    Validar Ciclo Biológico
+                  </button>
+                </div>
+
+              </div>
+
+            </div>
+
+          </div>
+        )}
+
+        {/* ================= TAB 4: ATLAS PARASITOLÓGICO RÁPIDO ================= */}
+        {activeTab === 'atlas' && (
+          <div className="max-w-4xl mx-auto space-y-6">
+            
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+              <h2 className="text-lg font-black text-indigo-400 mb-2 flex items-center gap-2">
+                <BookOpen className="w-5 h-5" /> Atlas Rápido de Helmintos Veterinários
+              </h2>
+              <p className="text-xs text-slate-300 mb-6">
+                Guia prático para a revisão e classificação dos principais helmintos de interesse comercial e clínico na medicina veterinária de pequenos e grandes animais.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                
+                {/* Filo Nematoda */}
+                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  <div className="bg-indigo-950/50 text-indigo-400 w-fit px-2 py-1 rounded text-[10px] font-mono font-bold mb-2">
+                    FILO NEMATODA
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-200 mb-1.5">Vermes Redondos</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Corpo cilíndrico, não segmentado, pseudocelomados com sistema digestivo completo. Sexos geralmente separados.
+                  </p>
+                  <ul className="mt-3 text-[11px] space-y-1.5 text-slate-300 font-mono">
+                    <li>• <span className="text-indigo-400">Ancylostoma spp.:</span> Ganchos bucais esfoliadores (anemia)</li>
+                    <li>• <span className="text-indigo-400">Toxocara spp.:</span> Alças intestinais, migração visceral</li>
+                    <li>• <span className="text-indigo-400">Trichuris spp.:</span> Aspecto em chicote, colite hemorrágica</li>
+                    <li>• <span className="text-indigo-400">Dirofilaria spp.:</span> Transmitido por mosquitos culicídeos</li>
+                  </ul>
+                </div>
+
+                {/* Classe Cestoda */}
+                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  <div className="bg-amber-950/50 text-amber-400 w-fit px-2 py-1 rounded text-[10px] font-mono font-bold mb-2">
+                    CLASSE CESTODA
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-200 mb-1.5">Vermes Achatados em Fita</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Corpo plano em segmentos (proglótides), hermafroditas, sem sistema digestivo (absorvem nutrientes tegumentares).
+                  </p>
+                  <ul className="mt-3 text-[11px] space-y-1.5 text-slate-300 font-mono">
+                    <li>• <span className="text-amber-400">Dipylidium caninum:</span> Proglótides semelhantes a sementes de pepino</li>
+                    <li>• <span className="text-amber-400">Echinococcus granulosus:</span> Muito curto, forma cistos hidáticos</li>
+                    <li>• <span className="text-amber-400">Taenia spp.:</span> Escólex com ventosas e ganchos rostelares</li>
+                    <li>• <span className="text-amber-400">Moniezia expansa:</span> Proglótides largas em pequenos ruminantes</li>
+                  </ul>
+                </div>
+
+                {/* Classe Trematoda */}
+                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                  <div className="bg-emerald-950/50 text-emerald-400 w-fit px-2 py-1 rounded text-[10px] font-mono font-bold mb-2">
+                    CLASSE TREMATODA
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-200 mb-1.5">Vermes em Folha (Flukes)</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Corpo achatado dorsoventralmente em formato folha, possuem ventosas oral e ventral. Ciclos de vida complexos em moluscos.
+                  </p>
+                  <ul className="mt-3 text-[11px] space-y-1.5 text-slate-300 font-mono">
+                    <li>• <span className="text-emerald-400">Fasciola hepatica:</span> Hepatomegalia, fibrose biliar severa</li>
+                    <li>• <span className="text-emerald-400">Paramphistomum spp.:</span> Formato piriforme, rumen de ruminantes</li>
+                    <li>• <span className="text-emerald-400">Eurytrema pancreaticum:</span> Parasita ductos pancreáticos bovinos</li>
+                  </ul>
+                </div>
+
+              </div>
+
+              {/* Alerta de Saúde Pública / Zoonose */}
+              <div className="mt-6 bg-red-950/20 border border-red-900/40 p-4 rounded-xl flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-xs font-bold text-red-400 uppercase tracking-wider mb-1">Atenção com Zoonoses Parasitárias!</h4>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Helmintos veterinários como <strong className="text-white">Ancylostoma caninum</strong> causam a Larva Migrans Cutânea ("bicho geográfico") em humanos. O <strong className="text-white">Toxocara canis</strong> pode causar Larva Migrans Visceral e Ocular, enquanto as espécies de <strong className="text-white">Echinococcus</strong> formam perigosos cistos hidáticos nos órgãos humanos se ingeridos acidentalmente. A vermifugação sistemática de cães e gatos é um dever de saúde pública veterinária.
+                  </p>
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+        )}
+
+      </main>
+
+      {/* --- RODAPÉ --- */}
+      <footer className="bg-slate-900 border-t border-slate-800 mt-auto py-6 px-4">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400 font-mono">
+          <div>
+            Desenvolvido para fins didáticos e acadêmicos em Medicina Veterinária • Helmintologia
+          </div>
+          <div>
+            © 2026 VetHelminth Inc. • Todos os direitos reservados.
+          </div>
+        </div>
+      </footer>
+
+    </div>
+  );
+}
+
+```
